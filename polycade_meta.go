@@ -132,18 +132,55 @@ func (a *App) mameBezelDir(g *Game) string {
 
 // sharedMediaDir holds downloaded preview clips: <dir>\<system folder>\videos\<rom name>.mp4
 // (one parent per system, because Skraper deletes sibling folders of its output folder)
-const sharedMediaDir = `C:\ArcadeMedia`
+var sharedMediaDir = `C:\ArcadeMedia`
 
 // extraMedia finds hand-placed art: <dir>\extra\<system folder>\<kind>\<rom name><ext>, with kind one of
 // images, marquees and bezels. It wins over Polycade's list, for games whose art there is missing or wrong.
 // (Kept under "extra" because Skraper clears the folders next to its own output.)
+// A Steam game goes by "steam" and its app id: extra\steam\marquees\<app id>.png
 func extraMedia(g *Game, kind string, exts ...string) string {
+	dir, name := filepath.Base(filepath.Dir(g.Path)), stem(g.Path)
+	if id, ok := strings.CutPrefix(g.Path, "steam://rungameid/"); ok {
+		dir, name = "steam", id
+	}
 	for _, x := range exts {
-		if p := existingFile(filepath.Join(sharedMediaDir, "extra", filepath.Base(filepath.Dir(g.Path)), kind, stem(g.Path)+x)); p != "" {
+		if p := existingFile(filepath.Join(sharedMediaDir, "extra", dir, kind, name+x)); p != "" {
 			return p
 		}
 	}
 	return ""
+}
+
+// marqueeMotion finds a moving marquee for one game: a video or an animated picture in the hand-placed
+// marquees folder, else one beside its marquee picture with the same name. It is looked up when the
+// marquee is shown, so a new file needs no rescan. The still picture stays in use everywhere else.
+func marqueeMotion(g *Game) string {
+	exts := []string{".mp4", ".webm", ".gif", ".webp"}
+	if p := extraMedia(g, "marquees", exts...); p != "" {
+		return p
+	}
+	if g.Marquee == "" || g.Marquee == g.Image { // the tile picture standing in: a video beside it is a preview clip
+		return ""
+	}
+	for _, x := range exts {
+		p := strings.TrimSuffix(g.Marquee, filepath.Ext(g.Marquee)) + x
+		if p != g.Marquee && existingFile(p) != "" {
+			return p
+		}
+	}
+	return ""
+}
+
+// fileStamp changes when any of the files is replaced, so the browser cache never hides new art.
+func fileStamp(paths ...string) string {
+	s := ""
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil {
+			s += strconv.FormatInt(st.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(st.Size(), 36)
+		}
+		s += "."
+	}
+	return s
 }
 
 func sharedVideo(g *Game) string {

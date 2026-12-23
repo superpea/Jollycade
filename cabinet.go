@@ -570,7 +570,7 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.stMu.Lock()
 	set := a.st.MarqID
 	a.stMu.Unlock()
-	m := map[string]any{"id": "", "title": "", "art": false, "off": off, "set": []any{}}
+	m := map[string]any{"id": "", "title": "", "art": false, "motion": "", "off": off, "set": []any{}}
 	if set != 0 { // the decal set shown while no game is up
 		items := []any{}
 		for i, f := range mediaIn(a.marqDir(set)) {
@@ -583,6 +583,11 @@ func (a *App) marqueeState(id string) map[string]any {
 	a.mu.RUnlock()
 	if g != nil && !off {
 		m["id"], m["title"], m["art"] = g.ID, g.Title, g.Marquee != ""
+		mv := marqueeMotion(g)
+		if mv != "" {
+			m["motion"] = mediaKind(mv) // "video" or "image"
+		}
+		m["v"] = fileStamp(g.Marquee, mv)
 	}
 	return m
 }

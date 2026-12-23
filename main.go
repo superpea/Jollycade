@@ -693,6 +693,8 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 	switch q.Get("k") {
 	case "marquee":
 		p = g.Marquee
+	case "motion":
+		p = marqueeMotion(g)
 	case "video":
 		p = g.Video
 	case "state":
@@ -710,7 +712,9 @@ func (a *App) hImg(w http.ResponseWriter, r *http.Request) {
 		p = a.thumb(p, tw)
 		a.warmThumbs(tw)
 	}
-	if q.Get("k") != "state" {
+	if v := q.Get("v"); v != "" && v != fileStamp(g.Marquee, marqueeMotion(g)) { // replaced since the address was made
+		w.Header().Set("Cache-Control", "no-store")
+	} else if q.Get("k") != "state" {
 		w.Header().Set("Cache-Control", "max-age=86400")
 	}
 	http.ServeFile(w, r, p)

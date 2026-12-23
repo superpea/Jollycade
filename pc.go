@@ -105,6 +105,9 @@ func steamGames(root string) []*Game {
 			seen[id] = true
 			g := pcGame("steam", id, name, "steam://rungameid/"+id, dir)
 			g.Image, g.Marquee = steamArt(root, id)
+			if p := extraMedia(g, "marquees", ".png", ".jpg", ".jpeg"); p != "" {
+				g.Marquee = p
+			}
 			out = append(out, g)
 		}
 	}

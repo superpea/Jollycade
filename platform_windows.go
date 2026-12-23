@@ -50,6 +50,7 @@ var (
 	pKeybdEvent               = user32.NewProc("keybd_event")
 	pPostMessage              = user32.NewProc("PostMessageW")
 	pSetWindowLongPtr         = user32.NewProc("SetWindowLongPtrW")
+	pGetWindowLongPtr         = user32.NewProc("GetWindowLongPtrW")
 	pSetWindowPos             = user32.NewProc("SetWindowPos")
 	pMonitorFromWindow        = user32.NewProc("MonitorFromWindow")
 	pGetMonitorInfo           = user32.NewProc("GetMonitorInfoW")
@@ -72,6 +73,12 @@ const (
 	swpFrame    = 0x0020
 	swpShow     = 0x0040
 	swpNoZOrder = 0x0004
+
+	gwlExStyle    = ^uintptr(19) // -20
+	wsExTopmost   = 0x00000008
+	hwndTopmost   = ^uintptr(0)                       // -1
+	hwndNoTopmost = ^uintptr(1)                       // -2
+	swpKeepAsync  = 0x0001 | 0x0002 | 0x0010 | 0x4000 // no size, no move, no activate, asynchronous
 )
 
 type rect struct{ L, T, R, B int32 }
@@ -231,6 +238,34 @@ func ntProc(pid int, p *windows.LazyProc) {
 	p.Call(uintptr(h))
 	windows.CloseHandle(h)
 }
+
+// lowerWindows takes a program's always-on-top windows out of the top layer and returns them.
+// The requests are asynchronous, so a program that has stopped responding cannot block us.
+func lowerWindows(pid int) []uintptr {
+	var out []uintptr
+	eachWindow(func(h uintptr) bool {
+		if pidOfWindow(h) != pid {
+			return true
+		}
+		vis, _, _ := pIsWindowVisible.Call(h)
+		ex, _, _ := pGetWindowLongPtr.Call(h, gwlExStyle)
+		if vis != 0 && ex&wsExTopmost != 0 {
+			out = append(out, h)
+		}
+		return true
+	})
+	for _, h := range out {
+		pSetWindowPos.Call(h, hwndNoTopmost, 0, 0, 0, 0, swpKeepAsync)
+	}
+	return out
+}
+
+func raiseWindows(hs []uintptr) {
+	for _, h := range hs {
+		pSetWindowPos.Call(h, hwndTopmost, 0, 0, 0, 0, swpKeepAsync)
+	}
+}
+
 func suspendProcess(pid int) { ntProc(pid, pNtSuspendProcess) }
 func resumeProcess(pid int)  { ntProc(pid, pNtResumeProcess) }
 
@@ -270,10 +305,13 @@ func padWatcher(cb func(string)) {
 	var guideWas [4]bool
 	var comboSince [4]time.Time
 	var comboFired [4]bool
-	for {
+	for tick := 0; ; tick++ {
 		time.Sleep(16 * time.Millisecond)
 		down := map[string]bool{}
 		for i := 0; i < 4; i++ {
+			if !present[i] && tick%60 != i*15 { // asking about an empty slot is slow: look about once a second
+				continue
+			}
 			var st xstate
 			r, _, _ := syscall.SyscallN(getState, uintptr(i), uintptr(unsafe.Pointer(&st)))
 			if r != 0 {

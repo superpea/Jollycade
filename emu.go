@@ -346,8 +346,9 @@ type Session struct {
 	started   time.Time
 	menu      bool
 	suspended bool
-	scratch   string // the state file RetroArch itself writes this session
-	pc        bool   // a store game: no child process of ours, followed by its install folder
+	lowered   []uintptr // the game's always-on-top windows, lowered while the pause menu is open
+	scratch   string    // the state file RetroArch itself writes this session
+	pc        bool      // a store game: no child process of ours, followed by its install folder
 	pids      []int
 	pidMu     sync.Mutex
 	cancel    chan struct{}
@@ -441,14 +442,28 @@ func (a *App) launch(id, mode string) error {
 			return err
 		}
 		exe, cwd = a.raExe(), a.cfg.RetroArchDir
-		args = []string{"-L", a.corePath(core), g.Path, "--appendconfig", ov, "-v"}
+		cfgArgs := []string{"--appendconfig", ov}
+		if a.hasCoreOverride(core, g) {
+			// RetroArch 1.8.5 forgets --appendconfig when the core or game has an override file of its own, and
+			// with it the pause menu, save slots and resume. Hand it one complete settings file instead.
+			full := a.p("data", "retroarch-run.cfg")
+			if err := a.writeFullConfig(full, b.Bytes()); err != nil {
+				logf("retroarch: %v, using the short settings file", err)
+			} else {
+				cfgArgs = []string{"--config", full}
+			}
+		}
+		args = append([]string{"-L", a.corePath(core), g.Path}, append(cfgArgs, "-v")...)
 		if shader != "" {
-			args = append(args, "--set-shader="+shader)
+			args = append(args, "--set-shader", shader) // two arguments: RetroArch 1.8.5 rejects the = form
 		}
 	case "mame":
 		exe, cwd = a.mameExe(), a.cfg.MameDir
 		rom := stem(g.Path)
 		args = []string{rom, "-rompath", filepath.Dir(g.Path), "-skip_gameinfo"}
+		if d := a.mameBezelDir(g); d != "" {
+			args = append(args, "-artpath", d+";artwork")
+		}
 		if resume {
 			args = append(args, "-autosave", "-state", "")
 		} else if !exists(filepath.Join(a.cfg.MameDir, "sta", rom, "1.sta")) {
@@ -494,6 +509,44 @@ func (a *App) launch(id, mode string) error {
 		a.emit("session", ev)
 	}()
 	return nil
+}
+
+// hasCoreOverride: RetroArch loads config/<core>/<core>.cfg, <rom folder>.cfg and <rom>.cfg by itself.
+func (a *App) hasCoreOverride(core string, g *Game) bool {
+	folder := coreFolder[core]
+	if folder == "" {
+		return false
+	}
+	for _, n := range []string{folder, filepath.Base(filepath.Dir(g.Path)), stem(g.Path)} {
+		if exists(filepath.Join(a.cfg.RetroArchDir, "config", folder, n+".cfg")) {
+			return true
+		}
+	}
+	return false
+}
+
+// writeFullConfig writes RetroArch's own settings with ours in place of the same keys.
+func (a *App) writeFullConfig(dst string, ours []byte) error {
+	base, err := os.ReadFile(filepath.Join(a.cfg.RetroArchDir, "retroarch.cfg"))
+	if err != nil {
+		return err
+	}
+	// RetroArch looks for core options next to the settings file unless told where they are
+	opts := fmt.Sprintf("core_options_path = \"%s\"\n", filepath.Join(a.cfg.RetroArchDir, "retroarch-core-options.cfg"))
+	ours = append([]byte(opts), ours...)
+	key := func(l string) string { k, _, _ := strings.Cut(l, "="); return strings.TrimSpace(k) }
+	set := map[string]bool{}
+	for _, l := range strings.Split(string(ours), "\n") {
+		set[key(l)] = true
+	}
+	var out bytes.Buffer
+	for _, l := range strings.Split(strings.ReplaceAll(string(base), "\r\n", "\n"), "\n") {
+		if k := key(l); k != "" && !set[k] {
+			out.WriteString(l + "\n")
+		}
+	}
+	out.Write(ours)
+	return os.WriteFile(dst, out.Bytes(), 0o644)
 }
 
 func tailFile(p string, n int) string {
@@ -543,10 +596,17 @@ func (a *App) onPad(ev string) {
 func (a *App) openMenu(s *Session) {
 	s.menu = true
 	if s.sys.Emu != "retroarch" && !s.pc { // store games are left running: freezing them can upset online play
-		suspendProcess(s.cmd.Process.Pid)
+		// Take the screen before freezing the game. A frozen window cannot be lowered or give up
+		// focus: MAME's always-on-top window would cover the menu, and focusUI would wait on it for good.
+		pid := s.cmd.Process.Pid
+		s.lowered = lowerWindows(pid)
+		focusUI()
+		time.Sleep(200 * time.Millisecond) // let the game handle losing focus
+		suspendProcess(pid)
 		s.suspended = true
+	} else {
+		focusUI()
 	}
-	focusUI()
 	a.emit("menu", map[string]any{"open": true, "session": s.info(), "states": a.listStates(s.g)})
 }
 
@@ -554,6 +614,8 @@ func (a *App) closeMenu(s *Session) {
 	if s.suspended {
 		resumeProcess(s.cmd.Process.Pid)
 		s.suspended = false
+		raiseWindows(s.lowered)
+		s.lowered = nil
 	}
 	s.menu = false
 	a.emit("menu", map[string]any{"open": false})

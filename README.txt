@@ -1,9 +1,21 @@
-JOLLYCADE 3.0.0
+JOLLYCADE 3.1.0
 ===============
 A fast, free game menu for arcade cabinets running Windows. Built on a Polycade, and
 made to run on any PC cabinet: it downloads its own emulators and needs nothing of Polycade's.
 It starts in seconds, saves your place in every game, hides duplicate ROMs, and is driven
 entirely by the control panel. Not affiliated with or endorsed by Polycade.
+
+NEW IN 3.1.0
+------------
+Two changes sent in by superpea.
+  Yoke          The Polycade Yoke, the flight-style one, now moves
+                through the menus: steer to move, buttons 1 and 2
+                select, 3 and 4 go back. Up and down are reversed,
+                as on an aircraft. It does not open the pause menu.
+  Game Marquees On a marquee display, a game's marquee now runs to
+                the edges. Before, every one was drawn with a black
+                border. Settings > Screensavers > Game Marquees
+                brings the border back.
 
 NEW IN 3.0.0
 ------------
@@ -508,7 +520,7 @@ ROM FOLDER LAYOUT
 YOUR OWN ARTWORK
   Settings > Games > Art Folder points Jollycade at a folder of artwork you chose yourself, away
   from the ROMs. It is off until you pick one. What is in it wins over all other art:
-      Art\arcade\images\dkong.png      tile picture (.png, .jpg, .webp)
+      Art\arcade\images\dkong.png      tile picture, still (.png, .jpg, .webp) or moving (see TILE PICTURES)
       Art\arcade\marquees\dkong.png    marquee, still (the same) or moving (.mp4, .webm, .gif, .webp)
       Art\arcade\videos\dkong.mp4      preview clip (.mp4, .webm)
       Art\arcade\bezels\dkong.zip      bezel, a MAME artwork file (arcade games only)
@@ -652,6 +664,12 @@ TILE PICTURES
   of it inside the tile. "Fill the tile" uses wide tiles covered edge to edge, with the title on
   the picture, which suits wide art such as Polycade's and Steam's. Upright box art is still shown
   whole.
+  Settings > Games > Moving Tiles lets tiles move. "Highlighted Game" plays the tile you stop on:
+  its moving art, or its preview clip when it has none. "Every Game" plays all the moving art on
+  screen, as Polycade's launcher does, and preview clips still only where you stop. Moving art goes
+  in the images folder of your art folder: Art\arcade\images\dkong.gif (or .webp, .mp4, .webm),
+  beside the still picture if there is one. An animated GIF renamed to .jpeg, the way Polycade
+  owners share them, works as it is. Around 460 by 215 is plenty, and small files start faster.
 
 UPDATES
   About once a week, and whenever you choose Settings > General > Check for Updates, Jollycade

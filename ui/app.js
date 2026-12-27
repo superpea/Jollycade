@@ -1305,7 +1305,8 @@ async function renderSection() {
       r.append(el('span', 'k', sy.ok ? 'Ready' : sy.copying ? 'Copying' : 'Setup'), el('span', 'n', sy.name), el('span', 'w', why)); list.append(r);
     }
     right.append(list);
-    if (h.systems.some(sy => sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
+    if (h.systems.some(sy => sy.machine && sy.bios.length)) note(right, 'A computer\'s own ROMs go in ' + h.mameRoms + '. They are copyrighted, so Jollycade does not download them.');
+    if (h.systems.some(sy => !sy.machine && sy.bios.length)) note(right, 'BIOS files go in ' + h.systemDir + '. They are copyrighted system ROMs, so Jollycade does not download them.');
     note(right, 'RetroArch is in ' + h.retroarchDir + '.');
   }
 

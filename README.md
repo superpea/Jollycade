@@ -7,6 +7,7 @@ Not affiliated with, endorsed by, or supported by Polycade. Use it at your own r
 ## What it does
 
 - Plays the ROMs you already have through RetroArch, MAME and OpenBOR, plus installed Steam, Xbox app and GOG games
+- Apple II and IIGS disks through MAME, with the stick as the joystick and a resume point for each game
 - Save states that work: 4 slots per game, resume on exit, load from the game page
 - Hides duplicate ROMs (regional copies, revisions, betas) without deleting anything
 - Menus, search, favorites, recents and settings all work from the stick and buttons

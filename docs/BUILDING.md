@@ -65,6 +65,7 @@ go test -run xxx -bench . -benchmem
 | `artpick.go` | Choose Art: one game's art, listed from every source and chosen by the owner |
 | `guides.go` | Guidebooks: a game's manual looked up on the Internet Archive, read, and saved |
 | `emu.go` | launching, the pause menu, save slots |
+| `mamecomp.go` | computers MAME runs (Apple II, IIGS): one machine for every disk, its controls, start keys and resume points |
 | `pc.go` | Steam, Xbox app and GOG libraries |
 | `v2.go` | hiding, the lock, collections, play time, CRT look, controls card, manuals |
 | `cabinet.go` | screensaver gallery, marquee display state, control test, resets, Windows shortcuts |

@@ -66,15 +66,32 @@ func (a *App) emuFor(s *System) (string, error) {
 		}
 		return "OpenBOR", nil
 	}
+	if e := standalones[s.Emu]; e != nil {
+		if !exists(a.standaloneExe(e)) {
+			return "", errors.New(e.name + " is not installed. Settings, Emulators, Update Emulators downloads it")
+		}
+		return e.name, nil
+	}
 	return "", errors.New("no emulator configured")
 }
 
-func (a *App) missingBIOS(s *System) []string {
-	miss := []string{}
-	dirs := []string{filepath.Join(a.retroArchDir(), "system")}
+// biosDirs: where a system's BIOS files are looked for, the one to put them in first.
+func (a *App) biosDirs(s *System) []string {
 	if s.Machine != "" {
-		dirs = a.mameRomDirs()
+		return a.mameRomDirs()
 	}
+	return []string{filepath.Join(a.retroArchDir(), "system")}
+}
+
+func (a *App) missingBIOS(s *System) []string {
+	if isStandalone(s) { // not a file in RetroArch's system folder: what the emulator itself needs
+		if n := a.standaloneNeeds(s); n != nil {
+			return n
+		}
+		return []string{}
+	}
+	miss := []string{}
+	dirs := a.biosDirs(s)
 	for _, group := range s.BIOS {
 		alts := strings.Split(group, "|")
 		ok := false
@@ -113,7 +130,7 @@ func (a *App) health() map[string]any {
 		if errors.As(err, &copying) {
 			bios = []string{} // the BIOS folder arrives with the copy
 		}
-		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "note": s.Note, "machine": s.Machine, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
+		row := map[string]any{"id": s.ID, "name": s.Name, "files": counts[s.ID], "core": core, "bios": bios, "needs": a.setupNeeds(s), "note": s.Note, "machine": s.Machine, "ok": err == nil && len(bios) == 0, "copying": copying.name != ""}
 		if err != nil {
 			row["problem"] = err.Error()
 			if s.Emu == "retroarch" && exists(a.raExe()) {
@@ -125,7 +142,7 @@ func (a *App) health() map[string]any {
 		rows = append(rows, row)
 	}
 	return map[string]any{"systems": rows, "ready": ready, "total": total, "missingCores": uniq(needCores), "unknownFolders": unk,
-		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "mameRoms": filepath.Join(a.cfg.MameDir, "roms"), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL}
+		"pads": padsConnected(), "retroarchDir": a.retroArchDir(), "retroarch": exists(a.raExe()), "mame": exists(a.mameExe()), "systemDir": filepath.Join(a.retroArchDir(), "system"), "coreUrl": a.cfg.CoreURL}
 }
 
 func uniq(in []string) []string {
@@ -417,7 +434,7 @@ type Session struct {
 }
 
 func (s *Session) info() map[string]any {
-	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menuShown.Load()}
+	return map[string]any{"id": s.g.ID, "title": s.g.Title, "sys": s.sys.Name, "emu": s.sys.Emu, "menu": s.menuShown.Load(), "states": s.sys.Emu == "retroarch" || canStatesAlone(s.sys)}
 }
 
 // ownsForeground reports whether the window in front belongs to the game itself.
@@ -556,6 +573,38 @@ func (a *App) launch(id, mode string) error {
 		exe = a.openBORExe()
 		cwd = filepath.Dir(exe)
 		args = []string{g.Path}
+	default:
+		e := standalones[sys.Emu]
+		if e == nil {
+			return errors.New("no emulator configured")
+		}
+		exe = a.standaloneExe(e)
+		cwd = filepath.Dir(exe)
+		if n := a.standaloneNeeds(sys); len(n) > 0 {
+			return errors.New(e.name + " needs " + n[0])
+		}
+		if e.prepare != nil {
+			if err := e.prepare(a.standaloneDir(e), cwd, g); err != nil {
+				return err
+			}
+		}
+		args = e.args(cwd, g)
+		if e.withState != nil { // Resume, or a save slot picked on the game's page
+			from := ""
+			if strings.HasPrefix(mode, "slot") {
+				if from = a.slotRead(g, mode[4:]); !exists(from) {
+					return errors.New("that save state is missing")
+				}
+			} else if resume && exists(a.statePath(g, "auto")) {
+				from = a.statePath(g, "auto")
+			}
+			if from != "" {
+				var err error
+				if args, err = e.withState(cwd, from, args); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = cwd
@@ -1007,7 +1056,8 @@ func (a *App) sessionCmd(cmd string, slot int) error {
 	case "menu":
 		a.openMenu(s)
 	case "save", "load", "reset":
-		if s.sys.Emu != "retroarch" {
+		alone := standalones[s.sys.Emu]
+		if s.sys.Emu != "retroarch" && (alone == nil || alone.save == nil || cmd == "reset") {
 			return errors.New("not available for this emulator")
 		}
 		if cmd != "reset" && (slot < 1 || slot > 4) {
@@ -1026,9 +1076,19 @@ func (a *App) sessionCmd(cmd string, slot int) error {
 			msg := ""
 			switch cmd {
 			case "save":
-				err, msg = a.saveSlot(s, n), "Saved to slot "+n
+				if alone != nil {
+					err = a.saveAlone(alone, s, n)
+				} else {
+					err = a.saveSlot(s, n)
+				}
+				msg = "Saved to slot " + n
 			case "load":
-				err, msg = a.loadSlot(s, n), "Loaded slot "+n
+				if alone != nil {
+					err = a.loadAlone(alone, s, n)
+				} else {
+					err = a.loadSlot(s, n)
+				}
+				msg = "Loaded slot " + n
 			case "reset":
 				ra("RESET")
 				return
@@ -1086,6 +1146,11 @@ func (a *App) exitGame() {
 		ra("QUIT")
 		if wait(4 * time.Second) {
 			return
+		}
+	}
+	if e := standalones[s.sys.Emu]; e != nil && e.save != nil { // where the game is now becomes Resume
+		if err := a.saveAlone(e, s, "auto"); err != nil {
+			logf("exit: %s: no state for Resume: %v", s.g.Title, err)
 		}
 	}
 	closeProcessWindow(pid)
@@ -1175,4 +1240,49 @@ func (a *App) installCore(core string) error {
 		}
 	}
 	return errors.New("core dll not found in archive")
+}
+
+// canStatesAlone: a standalone emulator that Jollycade can tell to save and load.
+func canStatesAlone(s *System) bool {
+	e := standalones[s.Emu]
+	return e != nil && e.save != nil
+}
+
+// saveAlone and loadAlone are saveSlot and loadSlot for a standalone emulator: the
+// emulator writes or reads its own scratch file and the slot is Jollycade's copy.
+func (a *App) saveAlone(e *standalone, s *Session, slot string) error {
+	scratch, err := e.save(a, s)
+	if err != nil {
+		return err
+	}
+	s.scratch = scratch
+	dst := a.statePath(s.g, slot)
+	os.MkdirAll(filepath.Dir(dst), 0o755)
+	if err := replaceFile(scratch, dst); err != nil {
+		return err
+	}
+	now := time.Now()
+	os.Chtimes(dst, now, now)
+	if e.thumb != nil && e.thumb(dst, dst+".png") == nil {
+		os.Chtimes(dst+".png", now, now)
+	}
+	return nil
+}
+
+func (a *App) loadAlone(e *standalone, s *Session, slot string) error {
+	src := a.slotRead(s.g, slot)
+	if !exists(src) {
+		return errors.New("nothing is saved in that slot")
+	}
+	if s.scratch == "" { // find out which file the emulator reads by having it write one
+		p, err := e.save(a, s)
+		if err != nil {
+			return err
+		}
+		s.scratch = p
+	}
+	if err := copyFile(src, s.scratch); err != nil {
+		return err
+	}
+	return e.load(a, s)
 }

@@ -159,9 +159,15 @@ func TestComputerSystems(t *testing.T) {
 	if len(a.missingBIOS(sys)) != 1 {
 		t.Error("a missing apple2ee.zip is not reported")
 	}
+	if n := a.setupNeeds(sys); len(n) != 1 || n[0].File != "apple2ee.zip" || n[0].Dir != filepath.Join(a.cfg.MameDir, "roms") {
+		t.Errorf("What It Needs: %+v", n)
+	}
 	putFile(t, filepath.Join(a.cfg.ImportFrom, "mame", "roms", "apple2ee.zip"), "x")
 	if m := a.missingBIOS(sys); len(m) != 0 {
 		t.Errorf("Polycade's MAME has the ROM, still missing %v", m)
+	}
+	if n := a.setupNeeds(sys); len(n) != 0 {
+		t.Errorf("Polycade's MAME has the ROM, What It Needs still asks: %+v", n)
 	}
 	for folder, id := range map[string]string{"apple2": "apple2", "Apple2e": "apple2", "apple2gs": "apple2gs", "iigs": "apple2gs"} {
 		if s := a.resolveFolder(filepath.Join(a.dir, folder)); s == nil || s.ID != id {
